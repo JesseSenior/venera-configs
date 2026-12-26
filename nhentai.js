@@ -7,7 +7,7 @@ class Nhentai extends ComicSource {
     // unique id of the source
     key = "nhentai"
 
-    version = "1.2.1"
+    version = "1.2.2"
 
     minAppVersion = "1.0.0"
 
@@ -601,11 +601,42 @@ class Nhentai extends ComicSource {
             // Use cached translations or the original names.
         } finally {
             this.refreshing = false
+            this.saveRandomPools()
             if (this.waitingForTags && Object.keys(this.catalog).length) {
                 this.waitingForTags = false
                 UI.showMessage(this.translate("Tags updated. Reopen categories."))
             }
         }
+    }
+
+    // VeneraX parses random groups before loadData is available. The local
+    // cookie jar is synchronous. This reserved host is never requested.
+    poolUrl = "https://nhentai-categories.invalid/"
+
+    readRandomPools() {
+        try {
+            const entry = Network.getCookies(this.poolUrl).find(c => c.name === "pools")
+            if (entry) return JSON.parse(decodeURIComponent(entry.value))
+        } catch {
+            // A cold or unavailable cache uses dynamic groups until the next reload.
+        }
+        return {}
+    }
+
+    saveRandomPools() {
+        const pools = {}
+        for (const [type, , limit] of this.groups) {
+            if (!limit || !this.catalog[type]?.tags.length) continue
+            pools[type] = this.catalog[type].tags.map(({id, name}) =>
+                [id, name, this.labels?.names[id]])
+        }
+        if (!Object.keys(pools).length) return
+        const value = encodeURIComponent(JSON.stringify({file: this.labels?.file, pools}))
+        Network.setCookies(this.poolUrl, [{name: "pools", value}])
+    }
+
+    categoryItem(id, label) {
+        return {label, target: {page: "category", attributes: {category: label, param: String(id)}}}
     }
 
     categoryItems(type, limit) {
@@ -617,28 +648,38 @@ class Nhentai extends ComicSource {
             tags = ["chinese", "japanese", "english"].map(language =>
                 tags.find(tag => tag.name.toLowerCase() === language)
             ).filter(Boolean)
-        } else {
-            for (let i = tags.length - 1; i > 0; i--) {
-                const j = Math.floor(Math.random() * (i + 1))
-                ;[tags[i], tags[j]] = [tags[j], tags[i]]
-            }
-        }
+        } else this.shuffle(tags)
         const names = APP.locale.startsWith("zh") ? this.labels?.names : null
         return tags.slice(0, limit || tags.length).map(({id, name}) => {
             const label = type === "language" ? this.translate(name.toLowerCase()) : names?.[id] || name
-            return {label, target: {page: "category", attributes: {category: label, param: String(id)}}}
+            return this.categoryItem(id, label)
         })
     }
 
-    category = {
-        title: "nhentai",
-        parts: this.groups.map(([type, title, limit]) => ({
-            name: this.translate(title),
-            type: "dynamic",
-            enableRandom: limit > 0,
-            loader: () => this.categoryItems(type, limit)
-        })),
-        enableRankingPage: true,
+    shuffle(tags) {
+        for (let i = tags.length - 1; i > 0; i--) {
+            const j = Math.floor(Math.random() * (i + 1))
+            ;[tags[i], tags[j]] = [tags[j], tags[i]]
+        }
+    }
+
+    get category() {
+        const {file, pools} = this.readRandomPools()
+        const localized = APP.locale.startsWith("zh") &&
+            file === (APP.locale === "zh_TW" ? "tags_tw.json" : "tags.json")
+        const parts = this.groups.map(([type, title, limit]) => {
+            const name = this.translate(title)
+            const tags = pools?.[type]
+            if (!limit || !tags?.length) {
+                return {name, type: "dynamic", loader: () => this.categoryItems(type, limit)}
+            }
+            const categories = tags.map(([id, raw, label]) =>
+                this.categoryItem(id, localized && label || raw))
+            // The native refresh button samples a contiguous range.
+            this.shuffle(categories)
+            return {name, type: "random", randomNumber: limit, categories}
+        })
+        return {title: "nhentai", parts, enableRankingPage: true}
     }
 
     sortMap = {
