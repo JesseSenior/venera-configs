@@ -3,7 +3,7 @@ class Picacg extends ComicSource {
 
     key = "picacg"
 
-    version = "1.0.8"
+    version = "1.0.9"
 
     minAppVersion = "1.0.0"
 
@@ -357,6 +357,27 @@ class Picacg extends ComicSource {
         return JSON.parse(res.body).data.comics
     }
 
+    async comicInfo(id) {
+        const path = `comics/${id}`
+        const res = await Network.get(`${this.loadSetting('base_url')}/${path}`,
+            this.buildHeaders('GET', path, this.loadData('token')))
+        if (res.status !== 200) throw 'Invalid status code: ' + res.status
+        return JSON.parse(res.body).data.comic
+    }
+
+    async matchingComics(docs, minLikes, minPages) {
+        const candidates = docs.filter(c => (c.totalLikes ?? c.likesCount ?? 0) >= minLikes)
+        if (!minPages) return candidates
+        // Search results can omit page counts. Limit concurrent detail requests.
+        const missing = candidates.filter(c => !c.pagesCount)
+        for (let i = 0; i < missing.length; i += 3) {
+            await Promise.all(missing.slice(i, i + 3).map(async c => {
+                c.pagesCount = (await this.comicInfo(c._id)).pagesCount
+            }))
+        }
+        return candidates.filter(c => c.pagesCount >= minPages)
+    }
+
     async loadComics(context, options, page, request) {
         const key = JSON.stringify([context, options])
         let list = this.filteredLists.get(key)
@@ -377,9 +398,7 @@ class Picacg extends ComicSource {
         let actual = list.pages[logical] ?? list.pages[logical - 1] + 1
         while (logical <= list.maxPage) {
             const {docs, pages} = await this.requestComics(request, actual)
-            const matches = docs.filter(c =>
-                (c.totalLikes ?? c.likesCount ?? 0) >= minLikes && (c.pagesCount ?? 0) >= minPages
-            )
+            const matches = await this.matchingComics(docs, minLikes, minPages)
             if (matches.length) {
                 list.pages[logical] = actual
                 list.maxPage = Math.min(list.maxPage, logical + (pages - actual))
@@ -502,17 +521,7 @@ class Picacg extends ComicSource {
     comic = {
         // 加载漫画信息
         loadInfo: async (id) => {
-            let infoLoader = async () => {
-                let res = await Network.get(
-                    `${this.loadSetting('base_url')}/comics/${id}`,
-                    this.buildHeaders('GET', `comics/${id}`, this.loadData('token'))
-                )
-                if (res.status !== 200) {
-                    throw 'Invalid status code: ' + res.status
-                }
-                let data = JSON.parse(res.body)
-                return data.data.comic
-            }
+            const infoLoader = () => this.comicInfo(id)
             let epsLoader = async () => {
                 let eps = new Map();
                 let i = 1;
