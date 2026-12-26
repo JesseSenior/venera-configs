@@ -7,7 +7,7 @@ class Nhentai extends ComicSource {
     // unique id of the source
     key = "nhentai"
 
-    version = "1.1.2"
+    version = "1.1.3"
 
     minAppVersion = "1.0.0"
 
@@ -714,6 +714,33 @@ class Nhentai extends ComicSource {
     }
 
     /// search related
+    formatSearchTag(namespace, tag) {
+        let type = namespace.toLowerCase()
+        let value = tag.replace(/\$$/, "")
+        const name = value.toLowerCase()
+        if (["female", "male", "mixed", "other"].includes(type)) {
+            type = "tag"
+        } else if (type === "reclass") {
+            type = ["doujinshi", "manga", "misc"].includes(name) ? "category" : ""
+        } else if (type === "cosplayer") {
+            type = ""
+        } else if (type === "language") {
+            if (name === "speechless") value = "textless"
+            if (["rewrite", "text cleaned"].includes(name)) type = ""
+        }
+        if (/\s/.test(value)) value = '"' + value + '"'
+        return type ? type + ":" + value : value
+    }
+
+    normalizeSearchQuery(keyword) {
+        // Consume standalone quoted phrases intact, including namespace-like text.
+        const token = /(^|\s)(-?)(?:(female|male|mixed|other|artist|group|parody|character|language|reclass|cosplayer|tag|category):)?(?:"([^"]*)"|'([^']*)'|([^\s'"][^\s]*))(\$?)(?=\s|$)/gi
+        return keyword.replace(token, (match, space, minus, type, double, single, word) => {
+            if (!type) return match
+            return space + minus + this.formatSearchTag(type, double ?? single ?? word)
+        })
+    }
+
     searchStates = new Map()
 
     async fetchSearchPage(keyword, sort, page) {
@@ -734,6 +761,7 @@ class Nhentai extends ComicSource {
          * @returns {Promise<{comics: Comic[], maxPage: number}>}
          */
         load: async (keyword, options, page) => {
+            keyword = this.normalizeSearchQuery(keyword)
             const sort = this.sortMap[options[0]] || "date"
             const filter = options[1] || "0"
             const key = JSON.stringify([keyword, sort, filter])
@@ -795,6 +823,7 @@ class Nhentai extends ComicSource {
         ],
 
         enableTagsSuggestions: true,
+        onTagSuggestionSelected: (namespace, tag) => this.formatSearchTag(namespace, tag),
     }
 
     // favorite related
