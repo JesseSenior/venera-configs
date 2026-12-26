@@ -7,7 +7,7 @@ class Nhentai extends ComicSource {
     // unique id of the source
     key = "nhentai"
 
-    version = "1.1.3"
+    version = "1.1.4"
 
     minAppVersion = "1.0.0"
 
@@ -744,6 +744,7 @@ class Nhentai extends ComicSource {
     searchStates = new Map()
 
     async fetchSearchPage(keyword, sort, page) {
+        keyword = this.normalizeSearchQuery(keyword)
         const url = `${this.apiBaseUrl}/search?query=${encodeURIComponent(keyword)}&page=${page}&sort=${sort}`
         const res = await Network.get(url, this.getApiBaseHeaders())
         if (res.status !== 200) {
@@ -761,7 +762,6 @@ class Nhentai extends ComicSource {
          * @returns {Promise<{comics: Comic[], maxPage: number}>}
          */
         load: async (keyword, options, page) => {
-            keyword = this.normalizeSearchQuery(keyword)
             const sort = this.sortMap[options[0]] || "date"
             const filter = options[1] || "0"
             const key = JSON.stringify([keyword, sort, filter])
@@ -823,7 +823,6 @@ class Nhentai extends ComicSource {
         ],
 
         enableTagsSuggestions: true,
-        onTagSuggestionSelected: (namespace, tag) => this.formatSearchTag(namespace, tag),
     }
 
     // favorite related
