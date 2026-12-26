@@ -3,7 +3,7 @@ class Picacg extends ComicSource {
 
     key = "picacg"
 
-    version = "1.0.10"
+    version = "1.1.0"
 
     minAppVersion = "1.0.0"
 
@@ -75,6 +75,7 @@ class Picacg extends ComicSource {
                     throw 'Failed to get token\nResponse: ' + res.body
                 }
                 this.saveData('token', json.data.token)
+                this.refreshTopics(true)
                 return 'ok'
             }
 
@@ -256,58 +257,94 @@ class Picacg extends ComicSource {
 
     /// 分类页面
     /// 一个漫画源只能有一个分类页面, 也可以没有, 设置为null禁用分类页面
-    category = {
-        /// 标题, 同时为标识符, 不能与其他漫画源的分类页面重复
-        title: "Picacg",
-        parts: [
-            {
-                name: "主题",
-                type: "fixed",
-                categories: [
-                    "大家都在看",
-                    "大濕推薦",
-                    "那年今天",
-                    "官方都在看",
-                    "嗶咔漢化",
-                    "全彩",
-                    "長篇",
-                    "同人",
-                    "短篇",
-                    "圓神領域",
-                    "碧藍幻想",
-                    "CG雜圖",
-                    "英語 ENG",
-                    "生肉",
-                    "純愛",
-                    "百合花園",
-                    "耽美花園",
-                    "偽娘哲學",
-                    "後宮閃光",
-                    "扶他樂園",
-                    "單行本",
-                    "姐姐系",
-                    "妹妹系",
-                    "SM",
-                    "性轉換",
-                    "足の恋",
-                    "人妻",
-                    "NTR",
-                    "強暴",
-                    "非人類",
-                    "艦隊收藏",
-                    "Love Live",
-                    "SAO 刀劍神域",
-                    "Fate",
-                    "東方",
-                    "WEBTOON",
-                    "禁書目錄",
-                    "歐美",
-                    "Cosplay",
-                    "重口地帶"
-                ],
-                itemType: "category",
+    fallbackTopics = [
+        "大家都在看",
+        "大濕推薦",
+        "那年今天",
+        "官方都在看",
+        "嗶咔漢化",
+        "全彩",
+        "長篇",
+        "同人",
+        "短篇",
+        "圓神領域",
+        "碧藍幻想",
+        "CG雜圖",
+        "英語 ENG",
+        "生肉",
+        "純愛",
+        "百合花園",
+        "耽美花園",
+        "偽娘哲學",
+        "後宮閃光",
+        "扶他樂園",
+        "單行本",
+        "姐姐系",
+        "妹妹系",
+        "SM",
+        "性轉換",
+        "足の恋",
+        "人妻",
+        "NTR",
+        "強暴",
+        "非人類",
+        "艦隊收藏",
+        "Love Live",
+        "SAO 刀劍神域",
+        "Fate",
+        "東方",
+        "WEBTOON",
+        "禁書目錄",
+        "歐美",
+        "Cosplay",
+        "重口地帶"
+    ]
+
+    init() {
+        return this.refreshTopics()
+    }
+
+    async refreshTopics(force = false) {
+        const token = this.loadData('token')
+        if (!token || this.loadingTopics || (!force && Date.now() < this.nextTopicCheck)) return
+        this.loadingTopics = true
+        this.nextTopicCheck = Date.now() + 300000
+        try {
+            const cached = this.loadData('topics')
+            if (!force && cached?.updated + 86400000 > Date.now()) {
+                this.nextTopicCheck = cached.updated + 86400000
+                return
             }
-        ],
+            const res = await Network.get(this.loadSetting('base_url') + '/categories',
+                this.buildHeaders('GET', 'categories', token))
+            if (res.status !== 200) return
+            const categories = JSON.parse(res.body).data.categories
+            const titles = [...new Set(categories.filter(c => !c.isWeb && c.active !== false)
+                .map(c => c.title?.trim()).filter(Boolean))]
+            if (titles.length && token === this.loadData('token')) {
+                this.saveData('topics', {titles, updated: Date.now()})
+                this.nextTopicCheck = Date.now() + 86400000
+            }
+        } catch {
+            // Keep the last successful list when offline.
+        } finally {
+            this.loadingTopics = false
+        }
+    }
+
+    category = {
+        title: "Picacg",
+        parts: [{
+            name: "主题",
+            type: "dynamic",
+            loader: () => {
+                this.refreshTopics()
+                const titles = this.loadData('topics')?.titles ?? this.fallbackTopics
+                return titles.map(label => ({
+                    label, target: {page: "category", attributes: {category: label, param: "c"}}
+                }))
+            }
+        }],
         enableRankingPage: true,
     }
 

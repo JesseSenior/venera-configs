@@ -3,13 +3,13 @@
         "name": "Picacg",
         "fileName": "picacg.js",
         "key": "picacg",
-        "version": "1.0.10"
+        "version": "1.1.0"
     },
     {
         "name": "nhentai",
         "fileName": "nhentai.js",
         "key": "nhentai",
-        "version": "1.1.4"
+        "version": "1.2.0"
     },
     {
         "name": "ehentai",
