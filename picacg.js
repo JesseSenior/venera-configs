@@ -3,7 +3,7 @@ class Picacg extends ComicSource {
 
     key = "picacg"
 
-    version = "1.0.7"
+    version = "1.0.8"
 
     minAppVersion = "1.0.0"
 
@@ -334,54 +334,78 @@ class Picacg extends ComicSource {
         },
     ]
 
-    customFilters = new Map()
+    filteredLists = new Map()
 
-    async getFilters(context, options, page) {
+    async getFilters(options) {
         const values = [options[1] ?? 0, options[2] ?? 0]
-        if (!values.includes("custom")) return values.map(Number)
-
-        const key = JSON.stringify([context, options])
-        if (page > 1 && this.customFilters.has(key)) return this.customFilters.get(key)
-
         for (let i = 0; i < values.length; i++) {
             if (values[i] !== "custom") continue
             values[i] = await UI.showInputDialog(this.comicOptions[i + 1].label, value =>
                 /^[1-9]\d*$/.test(value) && Number.isSafeInteger(Number(value)) ? null : "请输入正整数"
             )
         }
-        const filters = values.map(Number)
-        this.customFilters.set(key, filters)
-        return filters
+        return values.map(Number)
     }
 
-    filterComics({docs, pages}, [minLikes, minPages]) {
-        return {
-            comics: docs.filter(c =>
-                (c.totalLikes ?? c.likesCount ?? 0) >= minLikes && (c.pagesCount ?? 0) >= minPages
-            ).map(c => this.parseComic(c)),
-            maxPage: pages
+    async requestComics(request, page) {
+        let res = await request(page)
+        if (res.status === 401) {
+            await this.account.reLogin()
+            res = await request(page)
         }
+        if (res.status !== 200) throw 'Invalid status code: ' + res.status
+        return JSON.parse(res.body).data.comics
+    }
+
+    async loadComics(context, options, page, request) {
+        const key = JSON.stringify([context, options])
+        let list = this.filteredLists.get(key)
+        if (page === 1 || !list) {
+            const filters = await this.getFilters(options)
+            list = {filters, pages: [0], maxPage: Infinity}
+            if (filters.some(Boolean) || options.includes("custom")) this.filteredLists.set(key, list)
+        }
+
+        const [minLikes, minPages] = list.filters
+        if (!minLikes && !minPages) {
+            const {docs, pages} = await this.requestComics(request, page)
+            return {comics: docs.map(c => this.parseComic(c)), maxPage: pages}
+        }
+
+        // Index each nonempty server page by its logical page number.
+        let logical = Math.min(page, list.pages.length)
+        let actual = list.pages[logical] ?? list.pages[logical - 1] + 1
+        while (logical <= list.maxPage) {
+            const {docs, pages} = await this.requestComics(request, actual)
+            const matches = docs.filter(c =>
+                (c.totalLikes ?? c.likesCount ?? 0) >= minLikes && (c.pagesCount ?? 0) >= minPages
+            )
+            if (matches.length) {
+                list.pages[logical] = actual
+                list.maxPage = Math.min(list.maxPage, logical + (pages - actual))
+                if (logical === page) {
+                    return {comics: matches.map(c => this.parseComic(c)), maxPage: list.maxPage}
+                }
+                logical++
+            } else if (actual >= pages) {
+                list.maxPage = logical - 1
+                break
+            } else {
+                await new Promise(resolve => setTimeout(resolve, 500))
+            }
+            actual++
+        }
+        return {comics: [], maxPage: Math.max(1, list.maxPage)}
     }
 
     categoryComics = {
         load: async (category, param, options, page) => {
-            let type = param ?? 'c'
-            const filters = await this.getFilters(["category", type, category], options, page)
-            let res = await Network.get(
-                `${this.loadSetting('base_url')}/comics?page=${page}&${type}=${encodeURIComponent(category)}&s=${options[0]}`,
-                this.buildHeaders('GET', `comics?page=${page}&${type}=${encodeURIComponent(category)}&s=${options[0]}`, this.loadData('token'))
-            )
-            if(res.status === 401) {
-                await this.account.reLogin()
-                res = await Network.get(
-                    `${this.loadSetting('base_url')}/comics?page=${page}&${type}=${encodeURIComponent(category)}&s=${options[0]}`,
-                    this.buildHeaders('GET', `comics?page=${page}&${type}=${encodeURIComponent(category)}&s=${options[0]}`, this.loadData('token'))
-                )
-            }
-            if (res.status !== 200) {
-                throw 'Invalid status code: ' + res.status
-            }
-            return this.filterComics(JSON.parse(res.body).data.comics, filters)
+            const type = param ?? 'c'
+            return this.loadComics(["category", type, category], options, page, actual => {
+                const path = `comics?page=${actual}&${type}=${encodeURIComponent(category)}&s=${options[0]}`
+                return Network.get(`${this.loadSetting('base_url')}/${path}`,
+                    this.buildHeaders('GET', path, this.loadData('token')))
+            })
         },
         optionList: this.comicOptions,
         ranking: {
@@ -421,30 +445,12 @@ class Picacg extends ComicSource {
     /// 搜索
     search = {
         load: async (keyword, options, page) => {
-            const filters = await this.getFilters(["search", keyword], options, page)
-            let res = await Network.post(
-                `${this.loadSetting('base_url')}/comics/advanced-search?page=${page}`,
-                this.buildHeaders('POST', `comics/advanced-search?page=${page}`, this.loadData('token')),
-                JSON.stringify({
-                    keyword: keyword,
-                    sort: options[0],
-                })
-            )
-            if(res.status === 401) {
-                await this.account.reLogin()
-                res = await Network.post(
-                    `${this.loadSetting('base_url')}/comics/advanced-search?page=${page}`,
-                    this.buildHeaders('POST', `comics/advanced-search?page=${page}`, this.loadData('token')),
-                    JSON.stringify({
-                        keyword: keyword,
-                        sort: options[0],
-                    })
-                )
-            }
-            if (res.status !== 200) {
-                throw 'Invalid status code: ' + res.status
-            }
-            return this.filterComics(JSON.parse(res.body).data.comics, filters)
+            const body = JSON.stringify({keyword, sort: options[0]})
+            return this.loadComics(["search", keyword], options, page, actual => {
+                const path = `comics/advanced-search?page=${actual}`
+                return Network.post(`${this.loadSetting('base_url')}/${path}`,
+                    this.buildHeaders('POST', path, this.loadData('token')), body)
+            })
         },
         optionList: this.comicOptions
     }

@@ -7,7 +7,7 @@ class Nhentai extends ComicSource {
     // unique id of the source
     key = "nhentai"
 
-    version = "1.1.1"
+    version = "1.1.2"
 
     minAppVersion = "1.0.0"
 
@@ -714,7 +714,16 @@ class Nhentai extends ComicSource {
     }
 
     /// search related
-    customMinPages = new Map()
+    searchStates = new Map()
+
+    async fetchSearchPage(keyword, sort, page) {
+        const url = `${this.apiBaseUrl}/search?query=${encodeURIComponent(keyword)}&page=${page}&sort=${sort}`
+        const res = await Network.get(url, this.getApiBaseHeaders())
+        if (res.status !== 200) {
+            throw "Invalid Status Code: " + res.status
+        }
+        return JSON.parse(res.body)
+    }
 
     search = {
         /**
@@ -726,27 +735,51 @@ class Nhentai extends ComicSource {
          */
         load: async (keyword, options, page) => {
             const sort = this.sortMap[options[0]] || "date"
-            let minPages = Number(options[1] || 0)
-            if (options[1] === "custom") {
-                const key = JSON.stringify([keyword, sort])
-                if (page === 1 || !this.customMinPages.has(key)) {
+            const filter = options[1] || "0"
+            const key = JSON.stringify([keyword, sort, filter])
+            let state = this.searchStates.get(key)
+            if (filter !== "0" && (page === 1 || !state)) {
+                let minPages = Number(filter)
+                if (filter === "custom") {
                     const input = await UI.showInputDialog("最低页数", value =>
                         /^[1-9]\d*$/.test(value) && Number.isSafeInteger(Number(value)) ? null : "请输入正整数"
                     )
-                    this.customMinPages.set(key, Number(input))
+                    minPages = Number(input)
                 }
-                minPages = this.customMinPages.get(key)
+                state = {minPages, pages: [0], maxPage: Infinity}
+                this.searchStates.set(key, state)
             }
-            let url = `${this.apiBaseUrl}/search?query=${encodeURIComponent(keyword)}&page=${page}&sort=${sort}`
-            let res = await Network.get(url, this.getApiBaseHeaders());
-            if(res.status !== 200) {
-                throw "Invalid Status Code: " + res.status
+            if (!state?.minPages) {
+                return this.parseComicListFromApi(await this.fetchSearchPage(keyword, sort, page))
             }
-            const data = JSON.parse(res.body)
-            if (minPages > 0) {
-                data.result = (data.result || []).filter(item => item.num_pages >= minPages)
+
+            // Each logical page maps to one API page with matching comics.
+            const pages = state.pages
+            if (page > state.maxPage) {
+                return {comics: [], maxPage: state.maxPage}
             }
-            return this.parseComicListFromApi(data)
+            let logical = Math.min(page, pages.length)
+            let actual = pages[logical] ?? pages[logical - 1] + 1
+            while (true) {
+                const data = await this.fetchSearchPage(keyword, sort, actual)
+                data.result = (data.result || []).filter(item => item.num_pages >= state.minPages)
+                const remaining = (data.num_pages || 1) - actual
+                if (data.result.length) {
+                    pages[logical] = actual
+                    if (logical === page) {
+                        state.maxPage = Math.min(state.maxPage, logical + Math.max(0, remaining))
+                        data.num_pages = state.maxPage
+                        return this.parseComicListFromApi(data)
+                    }
+                    logical++
+                }
+                if (remaining <= 0) {
+                    state.maxPage = Math.max(1, logical - 1)
+                    return {comics: [], maxPage: state.maxPage}
+                }
+                await new Promise(resolve => setTimeout(resolve, 500))
+                actual++
+            }
         },
 
         // provide options for search

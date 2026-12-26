@@ -7,7 +7,7 @@ class Ehentai extends ComicSource {
     // unique id of the source
     key = "ehentai"
 
-    version = "1.2.1"
+    version = "1.2.2"
 
     minAppVersion = "1.5.3"
 
@@ -476,6 +476,32 @@ class Ehentai extends ComicSource {
     }
 
     /// search related
+    async loadSearchPage(url, minPages) {
+        if (!minPages) {
+            return this.getGalleries(url, false);
+        }
+        const withMinimum = link => /[?&]f_spf=/.test(link)
+            ? link.replace(/([?&])f_spf=[^&#]*/, `$1f_spf=${minPages}`)
+            : `${link}${link.includes("?") ? "&" : "?"}f_spf=${minPages}`;
+        const visited = new Set();
+        url = withMinimum(url);
+        while (true) {
+            visited.add(url);
+            const page = await this.getGalleries(url, false);
+            // Some display modes omit page counts. Trust the server filter for those entries.
+            const comics = page.comics.filter(comic => !comic.maxPage || comic.maxPage >= Number(minPages));
+            const next = page.next && withMinimum(page.next);
+            if (!next || visited.has(next)) {
+                return { comics, next: null };
+            }
+            if (comics.length) {
+                return { comics, next };
+            }
+            await new Promise(resolve => setTimeout(resolve, 500));
+            url = next;
+        }
+    }
+
     search = {
         /**
          * load search result with next page token
@@ -486,7 +512,8 @@ class Ehentai extends ComicSource {
          */
         loadNext: async (keyword, options, next) => {
             if (next != null) {
-                return this.getGalleries(next, false);
+                const minPages = next.match(/[?&]f_spf=(\d+)/)?.[1];
+                return this.loadSearchPage(next, minPages);
             }
             let category = JSON.parse(options[0]);
             let stars = options[1];
@@ -514,10 +541,7 @@ class Ehentai extends ComicSource {
                     /^[1-9]\d*$/.test(value) && Number.isSafeInteger(Number(value)) ? null : "请输入正整数"
                 );
             }
-            if (minPages) {
-                url += `&f_spf=${minPages}`;
-            }
-            return this.getGalleries(url, false);
+            return this.loadSearchPage(url, minPages);
         },
 
         // provide options for search
