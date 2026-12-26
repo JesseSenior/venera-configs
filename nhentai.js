@@ -7,7 +7,7 @@ class Nhentai extends ComicSource {
     // unique id of the source
     key = "nhentai"
 
-    version = "1.2.2"
+    version = "1.2.3"
 
     minAppVersion = "1.0.0"
 
@@ -22,6 +22,15 @@ class Nhentai extends ComicSource {
     tagIdCache = {};
 
     settings = {
+        imageQuality: {
+            title: "Image quality",
+            type: "select",
+            options: [
+                {value: "original"},
+                {value: "low"},
+            ],
+            default: "original",
+        },
         apiKey: {
             title: "API Key (Optional)",
             type: "input",
@@ -475,6 +484,7 @@ class Nhentai extends ComicSource {
     // [Optional] translations for the strings in this config
     translation = {
         'zh_CN': {
+            "Image quality": "图片质量",
             'Tags': '标签',
             'Language': '语言',
             'Recent': '最近',
@@ -495,6 +505,7 @@ class Nhentai extends ComicSource {
             "Tags updated. Reopen categories.": "标签已更新，请重新打开分类页。",
         },
         'zh_TW': {
+            "Image quality": "圖片質量",
             'Tags': '標籤',
             'Language': '語言',
             'Recent': '最近',
@@ -1095,7 +1106,12 @@ class Nhentai extends ComicSource {
             )
             if (apiRes.status === 200) {
                 let apiData = JSON.parse(apiRes.body)
-                let images = (apiData.pages || []).map(p => this.toAbsoluteMediaUrl(p.path, false))
+                const low = this.loadSetting("imageQuality") === "low"
+                const images = (apiData.pages || []).map(page =>
+                    low && page.thumbnail
+                        ? this.toAbsoluteMediaUrl(page.thumbnail, true)
+                        : this.toAbsoluteMediaUrl(page.path)
+                )
                 if (images.length > 0) {
                     return { images: images }
                 }
