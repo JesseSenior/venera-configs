@@ -7,7 +7,7 @@ class Nhentai extends ComicSource {
     // unique id of the source
     key = "nhentai"
 
-    version = "1.2.0"
+    version = "1.2.1"
 
     minAppVersion = "1.0.0"
 
@@ -489,7 +489,9 @@ class Nhentai extends ComicSource {
             "Groups": "社团",
             "Parodies": "原作",
             "Categories": "分类",
-            "Work types": "作品类型",
+            "chinese": "中文",
+            "japanese": "日文",
+            "english": "英文",
             "Tags updated. Reopen categories.": "标签已更新，请重新打开分类页。",
         },
         'zh_TW': {
@@ -507,7 +509,9 @@ class Nhentai extends ComicSource {
             "Groups": "社團",
             "Parodies": "原作",
             "Categories": "分類",
-            "Work types": "作品類型",
+            "chinese": "中文",
+            "japanese": "日文",
+            "english": "英文",
             "Tags updated. Reopen categories.": "標籤已更新，請重新開啟分類頁。",
         },
         'en': {}
@@ -515,8 +519,7 @@ class Nhentai extends ComicSource {
     tagNames = {}
     languages = {}
     groups = [
-        ["language", "Languages", 12],
-        ["category", "Work types", 0],
+        ["language", "Languages", 0],
         ["tag", "Tags", 24],
         ["parody", "Parodies", 12],
         ["character", "Characters", 12],
@@ -538,6 +541,7 @@ class Nhentai extends ComicSource {
         if (this.catalog) return
         this.labels = this.loadData("tagLabels")
         this.catalog = this.loadData("tagCatalog") || {}
+        delete this.catalog.category
         for (const group of Object.values(this.catalog)) {
             for (const tag of group.tags) this.rememberTag(tag)
         }
@@ -580,8 +584,7 @@ class Nhentai extends ComicSource {
             const names = {}
             for (const {tags} of Object.values(this.catalog)) {
                 for (const {id, type, name} of tags) {
-                    const fields = type === "tag" ? ["female", "male", "mixed", "other"]
-                        : [type === "category" ? "reclass" : type]
+                    const fields = type === "tag" ? ["female", "male", "mixed", "other"] : [type]
                     for (const field of fields) {
                         const text = db[field]?.[name.toLowerCase()]
                         if (typeof text !== "string" || !text) continue
@@ -608,9 +611,13 @@ class Nhentai extends ComicSource {
     categoryItems(type, limit) {
         if (!this.catalog) this.init()
         else this.refreshCatalog()
-        const tags = [...(this.catalog[type]?.tags || [])]
+        let tags = [...(this.catalog[type]?.tags || [])]
         if (!tags.length && this.refreshing) this.waitingForTags = true
-        if (limit && type !== "language") {
+        if (type === "language") {
+            tags = ["chinese", "japanese", "english"].map(language =>
+                tags.find(tag => tag.name.toLowerCase() === language)
+            ).filter(Boolean)
+        } else {
             for (let i = tags.length - 1; i > 0; i--) {
                 const j = Math.floor(Math.random() * (i + 1))
                 ;[tags[i], tags[j]] = [tags[j], tags[i]]
@@ -618,7 +625,7 @@ class Nhentai extends ComicSource {
         }
         const names = APP.locale.startsWith("zh") ? this.labels?.names : null
         return tags.slice(0, limit || tags.length).map(({id, name}) => {
-            const label = names?.[id] || name
+            const label = type === "language" ? this.translate(name.toLowerCase()) : names?.[id] || name
             return {label, target: {page: "category", attributes: {category: label, param: String(id)}}}
         })
     }
@@ -628,6 +635,7 @@ class Nhentai extends ComicSource {
         parts: this.groups.map(([type, title, limit]) => ({
             name: this.translate(title),
             type: "dynamic",
+            enableRandom: limit > 0,
             loader: () => this.categoryItems(type, limit)
         })),
         enableRankingPage: true,

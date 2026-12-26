@@ -1,0 +1,43 @@
+diff --git a/lib/foundation/comic_source/category.dart b/lib/foundation/comic_source/category.dart
+index 383a7ad..a6a6904 100644
+--- a/lib/foundation/comic_source/category.dart
++++ b/lib/foundation/comic_source/category.dart
+@@ -124,13 +124,18 @@ class DynamicCategoryPart extends BaseCategoryPart {
+   }
+
+   @override
+-  bool get enableRandom => false;
++  final bool enableRandom;
+
+   @override
+   final String title;
+
+   /// A [BaseCategoryPart] that show dynamic tags on category page.
+-  const DynamicCategoryPart(this.title, this.loader, this.sourceKey);
++  const DynamicCategoryPart(
++    this.title,
++    this.loader,
++    this.sourceKey, {
++    this.enableRandom = false,
++  });
+ }
+
+ CategoryData getCategoryDataWithKey(String key) {
+diff --git a/lib/foundation/comic_source/parser.dart b/lib/foundation/comic_source/parser.dart
+index c166c96..02ba90a 100644
+--- a/lib/foundation/comic_source/parser.dart
++++ b/lib/foundation/comic_source/parser.dart
+@@ -538,7 +538,12 @@ class ComicSourceParser {
+             throw "DynamicCategoryPart loader must be a function";
+           }
+           categoryParts.add(
+-            DynamicCategoryPart(name, JSAutoFreeFunction(loader), _key!),
++            DynamicCategoryPart(
++              name,
++              JSAutoFreeFunction(loader),
++              _key!,
++              enableRandom: c["enableRandom"] == true,
++            ),
+           );
+         }
+       } else {
