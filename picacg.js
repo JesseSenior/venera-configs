@@ -3,7 +3,7 @@ class Picacg extends ComicSource {
 
     key = "picacg"
 
-    version = "1.0.9"
+    version = "1.0.10"
 
     minAppVersion = "1.0.0"
 
@@ -111,28 +111,21 @@ class Picacg extends ComicSource {
                 if (!this.isLogged) {
                     throw 'Not logged in'
                 }
-                let res = await Network.get(
+                const minLikes = Number(this.loadSetting('randomMinLikes') ?? this.settings.randomMinLikes.default)
+                const request = () => Network.get(
                     `${this.loadSetting('base_url')}/comics/random`,
                     this.buildHeaders('GET', 'comics/random', this.loadData('token'))
                 )
-                if(res.status === 401) {
-                    await this.account.reLogin()
-                    res = await Network.get(
-                        `${this.loadSetting('base_url')}/comics/random`,
-                        this.buildHeaders('GET', 'comics/random', this.loadData('token'))
-                    )
+                // Random batches have no last page. Bound retries for unreachable thresholds.
+                for (let attempt = 0; attempt < 5; attempt++) {
+                    if (attempt) await new Promise(resolve => setTimeout(resolve, 500))
+                    const batch = await this.requestComics(request, page)
+                    const matches = await this.matchingComics(batch, minLikes, 0)
+                    if (matches.length || !minLikes) {
+                        return {comics: matches.map(c => this.parseComic(c))}
+                    }
                 }
-                if (res.status !== 200) {
-                    throw 'Invalid status code: ' + res.status
-                }
-                let data = JSON.parse(res.body)
-                let comics = []
-                data.data.comics.forEach(c => {
-                    comics.push(this.parseComic(c))
-                })
-                return {
-                    comics: comics
-                }
+                return {comics: []}
             }
         },
         {
@@ -767,6 +760,12 @@ class Picacg extends ComicSource {
     }
 
     settings = {
+        randomMinLikes: {
+            title: "Picacg Random minimum likes (0 = unlimited)",
+            type: "input",
+            validator: "^[0-9]+$",
+            default: "100",
+        },
         base_url: {
             title: "API地址(地址末尾不要添加斜杠)",
             type: "input",
@@ -825,6 +824,7 @@ class Picacg extends ComicSource {
     translation = {
         'zh_CN': {
             'Picacg Random': "哔咔随机",
+            'Picacg Random minimum likes (0 = unlimited)': "哔咔随机最低点赞数（0 不限）",
             'Picacg Latest': "哔咔最新",
             'Picacg H24': "哔咔日榜",
             'Picacg D7': "哔咔周榜",
@@ -847,6 +847,7 @@ class Picacg extends ComicSource {
         },
         'zh_TW': {
             'Picacg Random': "哔咔隨機",
+            'Picacg Random minimum likes (0 = unlimited)': "哔咔隨機最低按讚數（0 不限）",
             'Picacg Latest': "哔咔最新",
             'Picacg H24': "哔咔日榜",
             'Picacg D7': "哔咔周榜",
