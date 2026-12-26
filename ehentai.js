@@ -7,12 +7,12 @@ class Ehentai extends ComicSource {
     // unique id of the source
     key = "ehentai"
 
-    version = "1.2.0"
+    version = "1.2.1"
 
     minAppVersion = "1.5.3"
 
     // update url
-    url = "https://cdn.jsdelivr.net/gh/venera-app/venera-configs@main/ehentai.js"
+    url = "https://raw.githubusercontent.com/JesseSenior/venera-configs/main/ehentai.js"
 
     /**
      * cached api key
@@ -482,9 +482,12 @@ class Ehentai extends ComicSource {
          * @param keyword {string}
          * @param options {(string)[]} - options from optionList
          * @param next {string | null}
-         * @returns {Promise<{comics: Comic[], maxPage: number}>}
+         * @returns {Promise<{comics: Comic[], next: string | null | undefined}>}
          */
         loadNext: async (keyword, options, next) => {
+            if (next != null) {
+                return this.getGalleries(next, false);
+            }
             let category = JSON.parse(options[0]);
             let stars = options[1];
             let language = options[2];
@@ -505,7 +508,16 @@ class Ehentai extends ComicSource {
             if(stars) {
                 url += `&f_srdd=${stars}`
             }
-            return this.getGalleries(next ?? url, false);
+            let minPages = options[3];
+            if (minPages === "custom") {
+                minPages = await UI.showInputDialog("最低页数", value =>
+                    /^[1-9]\d*$/.test(value) && Number.isSafeInteger(Number(value)) ? null : "请输入正整数"
+                );
+            }
+            if (minPages) {
+                url += `&f_spf=${minPages}`;
+            }
+            return this.getGalleries(url, false);
         },
 
         // provide options for search
@@ -562,6 +574,11 @@ class Ehentai extends ComicSource {
                 ],
                 // option label
                 label: "Language",
+            },
+            {
+                type: "dropdown",
+                label: "最低页数",
+                options: ["-不限", "20-20页", "50-50页", "100-100页", "custom-自定义"],
             },
         ],
 

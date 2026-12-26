@@ -3,11 +3,11 @@ class Picacg extends ComicSource {
 
     key = "picacg"
 
-    version = "1.0.6"
+    version = "1.0.7"
 
     minAppVersion = "1.0.0"
 
-    url = "https://cdn.jsdelivr.net/gh/venera-app/venera-configs@main/picacg.js"
+    url = "https://raw.githubusercontent.com/JesseSenior/venera-configs/main/picacg.js"
 
     static defaultApiUrl = "https://picaapi.picacomic.com"
 
@@ -319,9 +319,54 @@ class Picacg extends ComicSource {
     }
 
     /// 分类漫画页面, 即点击分类标签后进入的页面
+    comicOptions = [
+        {
+            label: "排序",
+            options: ["dd-New to old", "da-Old to new", "ld-Most likes", "vd-Most nominated"],
+        },
+        {
+            label: "最低点赞",
+            options: ["0-不限", "50-50", "100-100", "500-500", "1000-1000", "custom-自定义"],
+        },
+        {
+            label: "最低页数",
+            options: ["0-不限", "20-20", "50-50", "100-100", "custom-自定义"],
+        },
+    ]
+
+    customFilters = new Map()
+
+    async getFilters(context, options, page) {
+        const values = [options[1] ?? 0, options[2] ?? 0]
+        if (!values.includes("custom")) return values.map(Number)
+
+        const key = JSON.stringify([context, options])
+        if (page > 1 && this.customFilters.has(key)) return this.customFilters.get(key)
+
+        for (let i = 0; i < values.length; i++) {
+            if (values[i] !== "custom") continue
+            values[i] = await UI.showInputDialog(this.comicOptions[i + 1].label, value =>
+                /^[1-9]\d*$/.test(value) && Number.isSafeInteger(Number(value)) ? null : "请输入正整数"
+            )
+        }
+        const filters = values.map(Number)
+        this.customFilters.set(key, filters)
+        return filters
+    }
+
+    filterComics({docs, pages}, [minLikes, minPages]) {
+        return {
+            comics: docs.filter(c =>
+                (c.totalLikes ?? c.likesCount ?? 0) >= minLikes && (c.pagesCount ?? 0) >= minPages
+            ).map(c => this.parseComic(c)),
+            maxPage: pages
+        }
+    }
+
     categoryComics = {
         load: async (category, param, options, page) => {
             let type = param ?? 'c'
+            const filters = await this.getFilters(["category", type, category], options, page)
             let res = await Network.get(
                 `${this.loadSetting('base_url')}/comics?page=${page}&${type}=${encodeURIComponent(category)}&s=${options[0]}`,
                 this.buildHeaders('GET', `comics?page=${page}&${type}=${encodeURIComponent(category)}&s=${options[0]}`, this.loadData('token'))
@@ -336,27 +381,9 @@ class Picacg extends ComicSource {
             if (res.status !== 200) {
                 throw 'Invalid status code: ' + res.status
             }
-            let data = JSON.parse(res.body)
-            let comics = []
-            data.data.comics.docs.forEach(c => {
-                comics.push(this.parseComic(c))
-            })
-            return {
-                comics: comics,
-                maxPage: data.data.comics.pages
-            }
+            return this.filterComics(JSON.parse(res.body).data.comics, filters)
         },
-        // 提供选项
-        optionList: [
-            {
-                options: [
-                    "dd-New to old",
-                    "da-Old to new",
-                    "ld-Most likes",
-                    "vd-Most nominated",
-                ],
-            }
-        ],
+        optionList: this.comicOptions,
         ranking: {
             options: [
                 "H24-Day",
@@ -394,6 +421,7 @@ class Picacg extends ComicSource {
     /// 搜索
     search = {
         load: async (keyword, options, page) => {
+            const filters = await this.getFilters(["search", keyword], options, page)
             let res = await Network.post(
                 `${this.loadSetting('base_url')}/comics/advanced-search?page=${page}`,
                 this.buildHeaders('POST', `comics/advanced-search?page=${page}`, this.loadData('token')),
@@ -416,27 +444,9 @@ class Picacg extends ComicSource {
             if (res.status !== 200) {
                 throw 'Invalid status code: ' + res.status
             }
-            let data = JSON.parse(res.body)
-            let comics = []
-            data.data.comics.docs.forEach(c => {
-                comics.push(this.parseComic(c))
-            })
-            return {
-                comics: comics,
-                maxPage: data.data.comics.pages
-            }
+            return this.filterComics(JSON.parse(res.body).data.comics, filters)
         },
-        optionList: [
-            {
-                options: [
-                    "dd-New to old",
-                    "da-Old to new",
-                    "ld-Most likes",
-                    "vd-Most nominated",
-                ],
-                label: "Sort"
-            }
-        ]
+        optionList: this.comicOptions
     }
 
     /// 收藏

@@ -7,12 +7,12 @@ class Nhentai extends ComicSource {
     // unique id of the source
     key = "nhentai"
 
-    version = "1.1.0"
+    version = "1.1.1"
 
     minAppVersion = "1.0.0"
 
     // update url
-    url = "https://cdn.jsdelivr.net/gh/venera-app/venera-configs@main/nhentai.js"
+    url = "https://raw.githubusercontent.com/JesseSenior/venera-configs/main/nhentai.js"
 
     baseUrl = "https://nhentai.net"
     apiBaseUrl = "https://nhentai.net/api/v2"
@@ -559,6 +559,14 @@ class Nhentai extends ComicSource {
         enableRankingPage: true,
     }
 
+    sortMap = {
+        date: "date",
+        today: "popular-today",
+        week: "popular-week",
+        month: "popular-month",
+        popular: "popular"
+    }
+
     /// category comic loading related
     categoryComics = {
 
@@ -571,15 +579,7 @@ class Nhentai extends ComicSource {
                 "popular-Popular All",
             ],
             load: async (option, page) => {
-                let sortMap = {
-                    date: "date",
-                    today: "popular-today",
-                    week: "popular-week",
-                    month: "popular-month",
-                    popular: "popular"
-                };
-
-                let sort = sortMap[option] || "date";
+                let sort = this.sortMap[option] || "date";
 
                 let res = await this.sendAuthRequest(
                     "GET",
@@ -714,6 +714,8 @@ class Nhentai extends ComicSource {
     }
 
     /// search related
+    customMinPages = new Map()
+
     search = {
         /**
          * load search result
@@ -723,28 +725,39 @@ class Nhentai extends ComicSource {
          * @returns {Promise<{comics: Comic[], maxPage: number}>}
          */
         load: async (keyword, options, page) => {
-            let sort = options[0] || "date"
+            const sort = this.sortMap[options[0]] || "date"
+            let minPages = Number(options[1] || 0)
+            if (options[1] === "custom") {
+                const key = JSON.stringify([keyword, sort])
+                if (page === 1 || !this.customMinPages.has(key)) {
+                    const input = await UI.showInputDialog("最低页数", value =>
+                        /^[1-9]\d*$/.test(value) && Number.isSafeInteger(Number(value)) ? null : "请输入正整数"
+                    )
+                    this.customMinPages.set(key, Number(input))
+                }
+                minPages = this.customMinPages.get(key)
+            }
             let url = `${this.apiBaseUrl}/search?query=${encodeURIComponent(keyword)}&page=${page}&sort=${sort}`
             let res = await Network.get(url, this.getApiBaseHeaders());
             if(res.status !== 200) {
                 throw "Invalid Status Code: " + res.status
             }
-            return this.parseComicListFromApi(JSON.parse(res.body))
+            const data = JSON.parse(res.body)
+            if (minPages > 0) {
+                data.result = (data.result || []).filter(item => item.num_pages >= minPages)
+            }
+            return this.parseComicListFromApi(data)
         },
 
         // provide options for search
         optionList: [
             {
-                // For a single option, use `-` to separate the value and text, left for value, right for text
-                options: [
-                    "date-Recent",
-                    "popular-today-Popular Today",
-                    "popular-week-Popular Week",
-                    "popular-month-Popular Month",
-                    "popular-Popular All",
-                ],
-                // option label
+                options: this.categoryComics.ranking.options,
                 label: "sort"
+            },
+            {
+                options: ["0-不限", "20-20页", "50-50页", "100-100页", "custom-自定义"],
+                label: "最低页数"
             }
         ],
 
